@@ -1,0 +1,89 @@
+version: "1.0"
+dataset: crm-clientes
+description: "Clientes do CRM HubSpot — herda regras base Brasil"
+extends: base-brasil
+tags: [crm, clientes, hubspot]
+
+global:
+  remove_duplicates: true
+  duplicate_subset: [email]
+
+columns:
+  # Sobrescreve/estende a coluna email do pai
+  email:
+    type: str
+    not_null: true
+    clean: lowercase
+    validate: email
+    drop_if_null: true   # remove linha se email nulo (identificador principal)
+
+  nome:
+    type: str
+    not_null: true
+    clean: [strip, title_case, remove_accents]
+    fill_null: "CLIENTE SEM NOME"
+
+  empresa:
+    type: str
+    clean: [strip, title_case]
+    fill_null: "PF"
+
+  segmento:
+    type: str
+    normalize:
+      mapping:
+        "varejo": "VAREJO"
+        "industria": "INDUSTRIA"
+        "industria": "INDUSTRIA"
+        "servicos": "SERVICOS"
+        "tecnologia": "TECNOLOGIA"
+      allowed_values: [VAREJO, INDUSTRIA, SERVICOS, TECNOLOGIA, OUTRO]
+      reject_action: "null"
+
+  data_cadastro:
+    type: date
+    date:
+      format: "%Y-%m-%dT%H:%M:%SZ"
+      min: "2015-01-01"
+
+  lifetime_value:
+    type: float
+    clamp:
+      min: 0.0
+    outlier:
+      method: zscore
+      threshold: 3.5
+      action: flag
+    fill_null:
+      strategy: value
+      value: 0.0
+
+  score_engajamento:
+    type: int
+    clamp:
+      min: 0
+      max: 100
+    fill_null:
+      strategy: median
+
+custom_rules:
+  - name: categorizar_ltv
+    description: "Categoriza clientes por LTV em bronze/prata/ouro"
+    code: |
+      import polars as pl
+      df = df.with_columns(
+          pl.when(pl.col("lifetime_value") >= 10000).then(pl.lit("OURO"))
+          .when(pl.col("lifetime_value") >= 2000).then(pl.lit("PRATA"))
+          .otherwise(pl.lit("BRONZE"))
+          .alias("categoria_ltv")
+      )
+
+alerts:
+  - condition: "null_pct > 10"
+    column: email
+    severity: critical
+    message: "Muitos emails nulos — problema na coleta do CRM"
+
+  - condition: "row_count < 50"
+    severity: warning
+    message: "Poucos clientes extraídos — verificar filtros de extração"

@@ -1,0 +1,165 @@
+dataset: vendas
+version: "1.0.0"
+description: "Contrato de dados para o dataset de vendas do ERP"
+owner: "equipe-dados@empresa.com"
+tags:
+  - erp
+  - vendas
+  - financeiro
+
+on_violation: WARN
+
+primary_key:
+  - id_pedido
+
+quality:
+  min_completeness_pct: 85.0
+  min_validity_pct: 90.0
+  max_duplicate_pct: 2.0
+  min_row_count: 100
+  timeliness_column: data_pedido
+  max_data_age_hours: 48
+
+evolution:
+  allow_new_columns: true
+  allow_removed_columns: false
+  allow_type_changes: false
+  allow_nullable_changes: true
+  on_new_column: WARN
+  on_removed_column: BLOCK
+  on_type_change: BLOCK
+  on_nullable_change: WARN
+  on_row_count_drop: WARN
+  row_count_drop_threshold_pct: 20.0
+
+columns:
+  id_pedido:
+    type: str
+    presence: required
+    nullable: false
+    unique: true
+    pii: false
+    regex: "^PED-[0-9]{6,}$"
+    description: "Identificador único do pedido (ex: PED-000123)"
+
+  data_pedido:
+    type: date
+    presence: required
+    nullable: false
+    pii: false
+    description: "Data de emissão do pedido"
+
+  id_cliente:
+    type: str
+    presence: required
+    nullable: false
+    pii: false
+    description: "ID do cliente no CRM"
+
+  nome_cliente:
+    type: str
+    presence: required
+    nullable: false
+    max_length: 200
+    pii: true
+    description: "Nome completo do cliente (dado PII - LGPD)"
+
+  cpf_cliente:
+    type: str
+    presence: expected
+    nullable: true
+    regex: "^[0-9]{11}$"
+    pii: true
+    description: "CPF do cliente sem formatação (dado PII - LGPD)"
+
+  email_cliente:
+    type: str
+    presence: expected
+    nullable: true
+    max_length: 255
+    regex: "^[^@]+@[^@]+\\.[^@]+$"
+    pii: true
+    description: "E-mail do cliente (dado PII - LGPD)"
+
+  valor_total:
+    type: float
+    presence: required
+    nullable: false
+    min: 0.01
+    max: 10000000.0
+    description: "Valor total do pedido em BRL"
+
+  valor_desconto:
+    type: float
+    presence: optional
+    nullable: true
+    min: 0.0
+    description: "Desconto aplicado em BRL"
+
+  status_pedido:
+    type: str
+    presence: required
+    nullable: false
+    allowed_values:
+      - PENDENTE
+      - APROVADO
+      - FATURADO
+      - ENTREGUE
+      - CANCELADO
+    description: "Status atual do pedido"
+
+  canal_venda:
+    type: str
+    presence: expected
+    nullable: true
+    allowed_values:
+      - LOJA
+      - ECOMMERCE
+      - TELEFONE
+      - REPRESENTANTE
+      - MARKETPLACE
+    description: "Canal de origem da venda"
+
+  id_vendedor:
+    type: str
+    presence: expected
+    nullable: true
+    pii: false
+    description: "ID do vendedor responsável"
+
+  codigo_produto:
+    type: str
+    presence: required
+    nullable: false
+    description: "Código do produto principal do pedido"
+
+  quantidade:
+    type: int
+    presence: required
+    nullable: false
+    min: 1
+    max: 99999
+    description: "Quantidade de itens"
+
+  unidade_negocio:
+    type: str
+    presence: expected
+    nullable: true
+    allowed_values:
+      - SP
+      - RJ
+      - RS
+      - MG
+      - BA
+      - OUTRO
+    description: "Unidade de negócio responsável"
+
+references:
+  - dataset: clientes
+    column: id_cliente
+    foreign_column: id
+    description: "FK para o dataset de clientes do CRM"
+  - dataset: produtos
+    column: codigo_produto
+    foreign_column: codigo
+    description: "FK para o catálogo de produtos"

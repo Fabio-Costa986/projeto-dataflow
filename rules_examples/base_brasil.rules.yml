@@ -1,0 +1,48 @@
+version: "1.0"
+dataset: base-brasil
+description: "Rules base para datasets brasileiros — herdar com 'extends: base-brasil'"
+owner: "time-dados@empresa.com"
+tags: [base, brasil, reutilizavel]
+
+global:
+  strip_all_strings: true
+  standardize_nulls: true
+
+# Colunas comuns em datasets brasileiros com tratamento padrão
+columns:
+  cpf:
+    type: str
+    clean: digits_only
+    validate: cpf
+    mask: partial
+
+  cnpj:
+    type: str
+    clean: digits_only
+    validate: cnpj
+
+  cep:
+    type: str
+    clean: digits_only
+    validate: cep
+    regex: "^\\d{8}$"
+
+  telefone:
+    type: str
+    clean: digits_only
+    regex: "^\\d{10,11}$"
+
+  email:
+    type: str
+    clean: lowercase
+    validate: email
+
+  nome:
+    type: str
+    clean: [strip, title_case]
+    max_length: 200
+
+alerts:
+  - condition: "quality_score < 70"
+    severity: critical
+    message: "Quality score crítico — revisar dados antes de usar"

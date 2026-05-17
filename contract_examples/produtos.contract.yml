@@ -1,0 +1,129 @@
+dataset: produtos
+version: "1.0.0"
+description: "Contrato de dados para o catálogo de produtos"
+owner: "equipe-catalogo@empresa.com"
+tags:
+  - catalogo
+  - produtos
+  - erp
+
+on_violation: BLOCK
+
+primary_key:
+  - codigo
+
+quality:
+  min_completeness_pct: 95.0
+  min_validity_pct: 98.0
+  max_duplicate_pct: 0.0
+  min_row_count: 1
+
+evolution:
+  allow_new_columns: true
+  allow_removed_columns: false
+  allow_type_changes: false
+  allow_nullable_changes: false
+  on_new_column: WARN
+  on_removed_column: BLOCK
+  on_type_change: BLOCK
+  on_nullable_change: BLOCK
+  on_row_count_drop: BLOCK
+  row_count_drop_threshold_pct: 10.0
+
+columns:
+  codigo:
+    type: str
+    presence: required
+    nullable: false
+    unique: true
+    regex: "^[A-Z0-9\\-]{3,20}$"
+    description: "Código único do produto (ex: PROD-001)"
+
+  nome:
+    type: str
+    presence: required
+    nullable: false
+    max_length: 300
+    min_unique_count: 1
+
+  descricao:
+    type: str
+    presence: expected
+    nullable: true
+    max_length: 2000
+
+  categoria:
+    type: str
+    presence: required
+    nullable: false
+    allowed_values:
+      - ELETRONICOS
+      - VESTUARIO
+      - ALIMENTOS
+      - SERVICOS
+      - SOFTWARE
+      - HARDWARE
+      - MOVEIS
+      - OUTRO
+
+  subcategoria:
+    type: str
+    presence: optional
+    nullable: true
+    max_length: 100
+
+  preco_custo:
+    type: float
+    presence: required
+    nullable: false
+    min: 0.0
+
+  preco_venda:
+    type: float
+    presence: required
+    nullable: false
+    min: 0.01
+
+  unidade_medida:
+    type: str
+    presence: required
+    nullable: false
+    allowed_values:
+      - UN
+      - KG
+      - L
+      - M
+      - M2
+      - M3
+      - CX
+      - PC
+      - PAR
+
+  estoque_atual:
+    type: int
+    presence: expected
+    nullable: true
+    min: 0
+
+  estoque_minimo:
+    type: int
+    presence: optional
+    nullable: true
+    min: 0
+
+  ativo:
+    type: bool
+    presence: required
+    nullable: false
+
+  ncm:
+    type: str
+    presence: optional
+    nullable: true
+    regex: "^[0-9]{8}$"
+    description: "Código NCM para nota fiscal (8 dígitos)"
+
+  data_cadastro:
+    type: date
+    presence: required
+    nullable: false

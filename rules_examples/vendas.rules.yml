@@ -1,0 +1,128 @@
+version: "1.0"
+dataset: erp-vendas
+description: "Regras de tratamento do dataset de vendas do ERP"
+owner: "time-dados@empresa.com"
+tags: [erp, vendas, financeiro]
+
+global:
+  remove_duplicates: true
+  duplicate_subset: [id_venda, data_venda]
+  strip_all_strings: true
+  standardize_nulls: true
+
+columns:
+  id_venda:
+    type: str
+    not_null: true
+    unique: true
+
+  valor_venda:
+    type: float
+    not_null: true
+    clamp:
+      min: 0.01
+      max: 1000000.0
+    outlier:
+      method: iqr
+      action: cap
+      multiplier: 2.0
+    round_digits: 2
+
+  custo:
+    type: float
+    not_null: true
+    clamp:
+      min: 0.0
+    fill_null:
+      strategy: median
+
+  data_venda:
+    type: date
+    not_null: true
+    date:
+      format: "%d/%m/%Y"
+      min: "2020-01-01"
+
+  cpf_cliente:
+    type: str
+    clean: digits_only
+    validate: cpf
+    mask: partial
+
+  status_venda:
+    type: str
+    not_null: true
+    normalize:
+      mapping:
+        "ativo": "ATIVO"
+        "Ativo": "ATIVO"
+        "cancelado": "CANCELADO"
+        "Cancelado": "CANCELADO"
+        "pendente": "PENDENTE"
+      allowed_values: [ATIVO, CANCELADO, PENDENTE]
+      reject_action: null
+
+  descricao:
+    type: str
+    strip: true
+    max_length: 500
+    fill_null: "SEM DESCRIÇÃO"
+    clean: [strip, remove_accents]
+
+  vendedor:
+    type: str
+    strip: true
+    clean: [title_case]
+    fill_null: "NÃO INFORMADO"
+
+  canal_venda:
+    type: str
+    normalize:
+      mapping:
+        "loja": "LOJA_FISICA"
+        "online": "ECOMMERCE"
+        "app": "ECOMMERCE"
+        "telefone": "TELEVENDAS"
+      allowed_values: [LOJA_FISICA, ECOMMERCE, TELEVENDAS, PARCEIRO]
+      reject_action: null
+
+custom_rules:
+  - name: calcular_margem
+    description: "Adiciona coluna margem = valor_venda - custo"
+    code: |
+      import polars as pl
+      if "custo" in df.columns and "valor_venda" in df.columns:
+          df = df.with_columns(
+              (pl.col("valor_venda") - pl.col("custo")).alias("margem"),
+              (((pl.col("valor_venda") - pl.col("custo")) / pl.col("valor_venda")) * 100)
+              .round(1)
+              .alias("margem_pct")
+          )
+
+  - name: flag_venda_alta
+    description: "Marca vendas acima de R$50.000 para revisão"
+    run_after: [calcular_margem]
+    code: |
+      import polars as pl
+      df = df.with_columns(
+          (pl.col("valor_venda") > 50000).alias("requer_aprovacao")
+      )
+
+alerts:
+  - condition: "null_pct > 5"
+    column: valor_venda
+    severity: critical
+    message: "Mais de 5% de valores nulos em valor_venda — verificar pipeline ERP"
+
+  - condition: "null_pct > 20"
+    column: cpf_cliente
+    severity: warning
+    message: "Alta taxa de CPF ausente — campo pode estar sendo mal coletado"
+
+  - condition: "row_count < 100"
+    severity: warning
+    message: "Volume muito baixo de vendas no período — validar extração"
+
+  - condition: "quality_score < 85"
+    severity: critical
+    message: "Quality score abaixo de 85 — dados podem estar comprometidos"

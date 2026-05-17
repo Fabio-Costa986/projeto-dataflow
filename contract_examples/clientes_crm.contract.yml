@@ -1,0 +1,194 @@
+dataset: clientes
+version: "1.0.0"
+description: "Contrato de dados para o dataset de clientes exportado do CRM (HubSpot/Salesforce)"
+owner: "equipe-crm@empresa.com"
+tags:
+  - crm
+  - clientes
+  - lgpd-sensivel
+
+on_violation: WARN
+
+primary_key:
+  - id
+
+quality:
+  min_completeness_pct: 80.0
+  min_validity_pct: 85.0
+  max_duplicate_pct: 1.0
+  min_row_count: 10
+
+evolution:
+  allow_new_columns: true
+  allow_removed_columns: false
+  allow_type_changes: false
+  allow_nullable_changes: true
+  on_new_column: FLAG
+  on_removed_column: BLOCK
+  on_type_change: BLOCK
+  on_nullable_change: FLAG
+  on_row_count_drop: WARN
+  row_count_drop_threshold_pct: 15.0
+
+columns:
+  id:
+    type: str
+    presence: required
+    nullable: false
+    unique: true
+    pii: false
+    description: "ID único do cliente no CRM"
+
+  nome:
+    type: str
+    presence: required
+    nullable: false
+    max_length: 200
+    min_unique_count: 5
+    pii: true
+    description: "Nome completo do cliente (LGPD)"
+
+  sobrenome:
+    type: str
+    presence: expected
+    nullable: true
+    max_length: 200
+    pii: true
+
+  email:
+    type: str
+    presence: required
+    nullable: false
+    unique: true
+    regex: "^[^@]+@[^@]+\\.[^@]+$"
+    max_length: 255
+    pii: true
+    description: "E-mail principal (LGPD)"
+
+  telefone:
+    type: str
+    presence: expected
+    nullable: true
+    regex: "^\\+?[0-9\\s\\-\\(\\)]{8,20}$"
+    pii: true
+
+  cpf:
+    type: str
+    presence: optional
+    nullable: true
+    regex: "^[0-9]{11}$"
+    pii: true
+    description: "CPF sem formatação (LGPD - dado sensível)"
+
+  data_nascimento:
+    type: date
+    presence: optional
+    nullable: true
+    pii: true
+
+  segmento:
+    type: str
+    presence: expected
+    nullable: true
+    allowed_values:
+      - PEQUENA_EMPRESA
+      - MEDIA_EMPRESA
+      - GRANDE_EMPRESA
+      - PESSOA_FISICA
+      - GOVERNO
+      - ONG
+
+  status:
+    type: str
+    presence: required
+    nullable: false
+    allowed_values:
+      - ATIVO
+      - INATIVO
+      - LEAD
+      - PROSPECT
+      - CHURNED
+
+  cidade:
+    type: str
+    presence: expected
+    nullable: true
+    max_length: 100
+
+  estado:
+    type: str
+    presence: expected
+    nullable: true
+    max_length: 2
+    allowed_values:
+      - AC
+      - AL
+      - AP
+      - AM
+      - BA
+      - CE
+      - DF
+      - ES
+      - GO
+      - MA
+      - MT
+      - MS
+      - MG
+      - PA
+      - PB
+      - PR
+      - PE
+      - PI
+      - RJ
+      - RN
+      - RS
+      - RO
+      - RR
+      - SC
+      - SP
+      - SE
+      - TO
+
+  cep:
+    type: str
+    presence: optional
+    nullable: true
+    regex: "^[0-9]{8}$"
+    pii: true
+
+  data_cadastro:
+    type: date
+    presence: required
+    nullable: false
+
+  receita_anual:
+    type: float
+    presence: optional
+    nullable: true
+    min: 0.0
+    pii: false
+
+  score_credito:
+    type: int
+    presence: optional
+    nullable: true
+    min: 0
+    max: 1000
+
+  consentimento_lgpd:
+    type: bool
+    presence: required
+    nullable: false
+    description: "Consentimento explícito para uso dos dados conforme LGPD"
+
+  canal_aquisicao:
+    type: str
+    presence: optional
+    nullable: true
+    allowed_values:
+      - ORGANICO
+      - PAGO
+      - INDICACAO
+      - EVENTO
+      - PARCEIRO
+      - DIRETO

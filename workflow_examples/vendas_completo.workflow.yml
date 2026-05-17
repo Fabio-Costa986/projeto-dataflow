@@ -1,0 +1,167 @@
+workflow: vendas_completo
+version: "1.0.0"
+description: "Pipeline completo de qualidade para o dataset de vendas"
+owner: "equipe-dados@empresa.com"
+dataset: vendas
+tags:
+  - erp
+  - vendas
+  - producao
+
+timeout_hours: 48
+
+on_failure: notificar_falha
+
+notifications:
+  channel: webhook
+  webhook_url: "https://hooks.slack.com/services/YOUR/HOOK/URL"
+
+stages:
+
+  # ── 1. Confirma dados ingeridos ─────────────────────────────
+  - name: confirmar_ingestao
+    type: ingest
+    description: "Confirma que o job tem dados processados no MinIO"
+    next: validar_contrato
+
+  # ── 2. Valida contra o Data Contract ────────────────────────
+  - name: validar_contrato
+    type: validate
+    description: "Verifica schema, tipos, nulos e quality score contra o contrato de vendas"
+    contract: vendas
+    on_block: revisao_humana_contrato    # se houver violação BLOCK → humano revisa
+    next: gateway_qualidade
+    retry:
+      max_attempts: 1
+      backoff_seconds: 0
+
+  # ── 3. Gateway: qualidade mínima aceitável ──────────────────
+  - name: gateway_qualidade
+    type: gateway
+    description: "Quality score >= 80 e sem violações BLOCK → segue; caso contrário → revisão humana"
+    condition: "quality_score >= 80 and not has_block_violations"
+    on_true: aplicar_rules
+    on_false: revisao_humana_qualidade
+
+  # ── 4a. Revisão humana: violações de contrato ───────────────
+  - name: revisao_humana_contrato
+    type: human_task
+    title: "Violações de contrato detectadas — revisar antes de prosseguir"
+    description: "O dataset violou regras BLOCK do Data Contract. Revise as violações e decida se deve ser aceito."
+    assignee_role: data_engineer
+    timeout_hours: 24
+    on_approve: aplicar_rules
+    on_reject: arquivar_rejeitado
+    on_timeout: notificar_timeout
+
+  # ── 4b. Revisão humana: qualidade baixa ─────────────────────
+  - name: revisao_humana_qualidade
+    type: human_task
+    title: "Quality Score abaixo do mínimo — aprovação necessária"
+    description: "Quality Score está abaixo de 80. Revise os dados e decida se autoriza o processamento."
+    assignee_role: data_engineer
+    timeout_hours: 24
+    on_approve: aplicar_rules
+    on_reject: arquivar_rejeitado
+    on_timeout: notificar_timeout
+
+  # ── 5. Aplica Rules Engine ───────────────────────────────────
+  - name: aplicar_rules
+    type: rules
+    description: "Aplica rules de limpeza, normalização e validação do dataset de vendas"
+    dataset: vendas
+    retry:
+      max_attempts: 2
+      backoff_seconds: 30
+    next: analise_ia
+
+  # ── 6. Análise de IA ─────────────────────────────────────────
+  - name: analise_ia
+    type: ai_analysis
+    description: "Claude analisa o dataset e sugere correções. Alta confiança = aplica automático."
+    confidence_threshold: 0.80     # >= 80% → fila de revisão humana
+    auto_apply_threshold: 0.95     # >= 95% → aplica automaticamente
+    max_ai_suggestions: 15
+    next: gateway_sugestoes_ia
+
+  # ── 7. Gateway: tem sugestões pendentes de IA? ───────────────
+  - name: gateway_sugestoes_ia
+    type: gateway
+    description: "Se há sugestões pendentes de revisão → humano aprova; caso contrário → exporta"
+    condition: "ai_suggestions_pending == 0"
+    on_true: exportar_silver
+    on_false: revisao_humana_ia
+
+  # ── 8. Revisão humana: sugestões de IA ──────────────────────
+  - name: revisao_humana_ia
+    type: human_task
+    title: "Sugestões de IA aguardando aprovação"
+    description: "A análise de IA gerou sugestões de correção que precisam de aprovação. Revise cada sugestão antes de aplicar."
+    assignee_role: data_engineer
+    timeout_hours: 8
+    on_approve: exportar_silver
+    on_reject: exportar_silver    # rejeitar IA não impede exportação (sugestões ficam como rejeitadas)
+    on_timeout: exportar_silver
+
+  # ── 9. Exporta para camada Silver ────────────────────────────
+  - name: exportar_silver
+    type: export
+    description: "Persiste o dado tratado na camada Silver (Parquet no MinIO)"
+    destination: silver
+    retry:
+      max_attempts: 3
+      backoff_seconds: 60
+    next: gateway_schema_evolution
+
+  # ── 10. Gateway: breaking schema change? ─────────────────────
+  - name: gateway_schema_evolution
+    type: gateway
+    description: "Se houve breaking change de schema → alerta antes de exportar pro warehouse"
+    condition: "not has_breaking_schema"
+    on_true: exportar_warehouse
+    on_false: revisao_schema_breaking
+
+  # ── 11. Revisão humana: breaking schema change ───────────────
+  - name: revisao_schema_breaking
+    type: human_task
+    title: "Breaking schema change detectada — revisar antes de publicar no warehouse"
+    description: "O schema do dataset mudou de forma incompatível com versões anteriores. Confirme se a mudança é intencional."
+    assignee_role: data_engineer
+    timeout_hours: 4
+    on_approve: exportar_warehouse
+    on_reject: notificar_falha
+    on_timeout: notificar_falha
+
+  # ── 12. Exporta para o Data Warehouse ────────────────────────
+  - name: exportar_warehouse
+    type: export
+    description: "Publica dados tratados na tabela vendas_silver do PostgreSQL"
+    destination: warehouse
+    table: vendas_silver
+    warehouse_type: postgresql
+    retry:
+      max_attempts: 3
+      backoff_seconds: 120
+    next: notificar_sucesso
+
+  # ── 13. Notificação de sucesso ────────────────────────────────
+  - name: notificar_sucesso
+    type: notify
+    channel: webhook
+    message: "✅ Pipeline {workflow} concluído! Dataset: {dataset} | Linhas: {row_count} | Quality Score: {quality_score}"
+
+  # ── Fallbacks ─────────────────────────────────────────────────
+
+  - name: arquivar_rejeitado
+    type: archive
+    archive_reason: "Dataset rejeitado pelo revisor humano"
+
+  - name: notificar_timeout
+    type: notify
+    channel: log
+    message: "⏰ Human task expirou sem resposta no workflow {workflow} | dataset: {dataset}"
+
+  - name: notificar_falha
+    type: notify
+    channel: webhook
+    message: "❌ Falha no pipeline {workflow} | dataset: {dataset} | Quality Score: {quality_score}"
